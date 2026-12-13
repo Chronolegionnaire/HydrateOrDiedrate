@@ -61,7 +61,7 @@ public static class EntityBehaviorHungerPatch
         if (saturation < 0)
         {
             float deficitMul = ModConfig.Instance.Thirst.NutritionDeficitMultiplier;
-            if (!float.IsFinite(deficitMul) || deficitMul <= 0f)
+            if (!float.IsFinite(deficitMul) || deficitMul < 0f)
             {
                 deficitMul = 1f;
             }
