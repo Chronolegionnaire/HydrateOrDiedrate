@@ -35,7 +35,9 @@ public partial class HydrateOrDiedrateModSystem : ModSystem
     private HudElementThirstBar _thirstHud;
     private HudElementNutritionDeficitBar nutritionDeficitHud;
 
-    private RainHarvesterManager rainHarvesterManager;
+    #nullable enable //TODO should see about refactoring the code se we have this enabled everywhere
+    public RainHarvesterManager? RainHarvesterManager { get; set; }
+    #nullable disable
 
     private long customHudListenerId;
     public override void StartPre(ICoreAPI api)
@@ -125,8 +127,11 @@ public partial class HydrateOrDiedrateModSystem : ModSystem
     {
         _serverApi = api;
         base.StartServerSide(api);
-        
-        rainHarvesterManager = new RainHarvesterManager(api);
+
+        if (ModConfig.Instance.Rain.EnableRainGathering)
+        {
+            RainHarvesterManager = new RainHarvesterManager(this, api);
+        }
     }
 
     public override void StartClientSide(ICoreClientAPI api)
@@ -158,10 +163,8 @@ public partial class HydrateOrDiedrateModSystem : ModSystem
     [AutoNetworkMessage(NetworkChannelID)] private void OnPumpSfxPacketReceived(PumpSfxPacket msg) => BlockEntityHandPump.OnClientPumpSfx((ICoreClientAPI)_api, msg);
     [AutoNetworkMessage(NetworkChannelID)] private void OnValveToggleEventPacketReceived(ValveToggleEventPacket msg) => ValveHandleRenderer.OnClientValveToggleEvent((ICoreClientAPI)_api, msg);
 
-    public RainHarvesterManager GetRainHarvesterManager()
-    {
-        return rainHarvesterManager;
-    }
+    [Obsolete("use the RainHarvesterManager property instead")]
+    public RainHarvesterManager GetRainHarvesterManager() => RainHarvesterManager;
 
     private static void EnsureRainHarvesterBehaviorPresent(Block block)
     {
@@ -179,7 +182,11 @@ public partial class HydrateOrDiedrateModSystem : ModSystem
     public override void Dispose()
     {
         _thirstHud?.Dispose();
+        _thirstHud = null;
+
         nutritionDeficitHud?.Dispose();
+        nutritionDeficitHud = null;
+        RainHarvesterManager = null;
 
         UnloadStatics();
         AutoDispose();

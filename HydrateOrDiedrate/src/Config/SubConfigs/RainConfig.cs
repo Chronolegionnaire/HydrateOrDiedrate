@@ -20,9 +20,8 @@ public class RainConfig
     public float RainMultiplier { get; set; } = 1.0f;
 
     /// <summary>
-    /// Toggles per‑tick updates for rain particles
-    /// (performance trade‑off)
+    /// Show particles when rain water is being collected
     /// </summary>
-    [DefaultValue(false)]
-    public bool EnableParticleTicking { get; set; } = false;
+    [DefaultValue(true)]
+    public bool EnableParticles { get; set; } = true;
 }

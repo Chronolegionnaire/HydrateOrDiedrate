@@ -3,45 +3,42 @@ using InsanityLib.Generators.Attributes;
 using Vintagestory.API.Common;
 using Vintagestory.API.Datastructures;
 
-namespace HydrateOrDiedrate
+namespace HydrateOrDiedrate;
+
+[AutoRegistryName("RainHarvester")] //TODO refactor to have propper prefix
+public class RegisterRainHarvester(BlockEntity blockEntity) : BlockEntityBehavior(blockEntity)
 {
-    [AutoRegistryName("RainHarvester")] //TODO refactor to have propper prefix
-    public class RegisterRainHarvester : BlockEntityBehavior
+    private RainHarvesterManager harvesterManager;
+    private RainHarvesterData harvesterData;
+
+    public override void Initialize(ICoreAPI api, JsonObject properties)
     {
-        private RainHarvesterManager harvesterManager;
-        private RainHarvesterData harvesterData;
+        base.Initialize(api, properties);
 
-        public RegisterRainHarvester(BlockEntity blockEntity) : base(blockEntity) { }
-
-        public override void Initialize(ICoreAPI api, JsonObject properties)
+        if (api.Side == EnumAppSide.Server)
         {
-            base.Initialize(api, properties);
+            harvesterManager = api.ModLoader.GetModSystem<HydrateOrDiedrateModSystem>().RainHarvesterManager;
+            float configRainMultiplier = ModConfig.Instance.Rain.RainMultiplier;
+            harvesterData = new RainHarvesterData(Blockentity, configRainMultiplier);
+            harvesterManager.RegisterHarvester(Blockentity.Pos, harvesterData);
+        }
+    }
 
-            if (api.Side == EnumAppSide.Server)
-            {
-                harvesterManager = api.ModLoader.GetModSystem<HydrateOrDiedrateModSystem>().GetRainHarvesterManager();
-                float configRainMultiplier = ModConfig.Instance.Rain.RainMultiplier;
-                harvesterData = new RainHarvesterData(Blockentity, configRainMultiplier);
-                harvesterManager.RegisterHarvester(Blockentity.Pos, harvesterData);
-            }
-        }
-
-        public override void OnBlockRemoved()
+    public override void OnBlockRemoved()
+    {
+        if (harvesterManager != null && harvesterData != null)
         {
-            if (harvesterManager != null && harvesterData != null)
-            {
-                harvesterManager.UnregisterHarvester(Blockentity.Pos);
-            }
-            base.OnBlockRemoved();
+            harvesterManager.UnregisterHarvester(Blockentity.Pos);
         }
-        
-        public override void OnBlockUnloaded()
+        base.OnBlockRemoved();
+    }
+    
+    public override void OnBlockUnloaded()
+    {
+        if (harvesterManager != null && harvesterData != null)
         {
-            if (harvesterManager != null && harvesterData != null)
-            {
-                harvesterManager.UnregisterHarvester(Blockentity.Pos);
-            }
-            base.OnBlockUnloaded();
+            harvesterManager.UnregisterHarvester(Blockentity.Pos);
         }
+        base.OnBlockUnloaded();
     }
 }
