@@ -11,7 +11,7 @@ public partial class EntityBehaviorThirst
     public override string PropertyName() => "thirst";
 
     // seperate tree for thrist attributes to prevent too many paths from being marked dirty, which would result in full resyncs all the time
-    private ITreeAttribute ThirstTree => entity.WatchedAttributes.GetTreeAttribute(thirstTreePath);
+    private ITreeAttribute ThirstTree => entity.WatchedAttributes.GetOrAddTreeAttribute(thirstTreePath);
     public const string thirstTreePath = "thirst";
 
     [Obsolete("Use MaxHydration instead")]
@@ -124,11 +124,11 @@ public partial class EntityBehaviorThirst
 
     private void InitThirstAttributes()
     {
-        if(entity.WatchedAttributes.GetTreeAttribute(thirstTreePath) is null)
-        {
-            entity.WatchedAttributes.SetAttribute(thirstTreePath, new TreeAttribute());
-        }
+        var thirstTree = ThirstTree;
         MapLegacyData();
+
+        thirstTree.SetFloat("maxHydration", MaxHydration);
+        thirstTree.SetFloat("currentHydration", CurrentHydration);
     }
 
     private void OnStatsChanged()
