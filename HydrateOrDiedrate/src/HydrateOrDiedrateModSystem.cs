@@ -1,5 +1,4 @@
-﻿using HydrateOrDiedrate.Commands;
-using HydrateOrDiedrate.Config;
+﻿using HydrateOrDiedrate.Config;
 using HydrateOrDiedrate.Config.Patching;
 using HydrateOrDiedrate.Config.Patching.PatchTypes;
 using HydrateOrDiedrate.HUD;
@@ -7,7 +6,6 @@ using HydrateOrDiedrate.patches;
 using HydrateOrDiedrate.Piping.HandPump;
 using HydrateOrDiedrate.Piping.Networking;
 using HydrateOrDiedrate.Piping.ShutoffValve;
-using HydrateOrDiedrate.XSkill;
 using InsanityLib.Generators.Attributes;
 using Newtonsoft.Json.Linq;
 using System;
@@ -33,12 +31,13 @@ public partial class HydrateOrDiedrateModSystem : ModSystem
     public INetworkChannel NetworkChannel { get; private set; }
 
     internal static ICoreServerAPI _serverApi { get; private set; }
-    internal static ICoreClientAPI _clientApi { get; private set; }
 
     private HudElementThirstBar _thirstHud;
     private HudElementNutritionDeficitBar nutritionDeficitHud;
 
-    private RainHarvesterManager rainHarvesterManager;
+    #nullable enable //TODO should see about refactoring the code se we have this enabled everywhere
+    public RainHarvesterManager? RainHarvesterManager { get; set; }
+    #nullable disable
 
     private long customHudListenerId;
     public override void StartPre(ICoreAPI api)
@@ -122,21 +121,6 @@ public partial class HydrateOrDiedrateModSystem : ModSystem
         ClassRegistry.legacyBlockEntityClassNames["BlockEntityWellWaterSentinel"] = "HoD:BlockEntityWellWaterSentinel";
         
         api.ClassRegistry.RegisterParticlePropertyProvider("HoD:PumpCubeParticles", typeof(PumpCubeParticles));
-
-        XLibSkills.Enabled = false;
-        if (api.ModLoader.Mods.Any(mod => mod.Info.ModID.StartsWith("xlib")))
-        {
-            try
-            {
-                XLibSkills.Initialize(api);
-                XLibSkills.Enabled = true;
-            }
-            catch (Exception ex)
-            {
-                api.Logger.Warning($"Failed to initialize XLib skills compatibility: {ex}");
-                XLibSkills.Enabled = false;
-            }
-        }
     }
     
     public override void StartServerSide(ICoreServerAPI api)
@@ -144,58 +128,43 @@ public partial class HydrateOrDiedrateModSystem : ModSystem
         _serverApi = api;
         base.StartServerSide(api);
 
-        ((IServerNetworkChannel)NetworkChannel)
-            .RegisterMessageType<PumpParticleBurstPacket>()
-            .RegisterMessageType<PumpSfxPacket>()
-            .RegisterMessageType<ValveToggleEventPacket>();
-        
-        rainHarvesterManager = new RainHarvesterManager(_serverApi);
-
-        ThirstCommands.Register(api);
-        AquiferCommands.Register(api);
+        if (ModConfig.Instance.Rain.EnableRainGathering)
+        {
+            RainHarvesterManager = new RainHarvesterManager(this, api);
+        }
     }
 
     public override void StartClientSide(ICoreClientAPI api)
     {
-        _clientApi = api;
         base.StartClientSide(api);
 
-        ((IClientNetworkChannel)NetworkChannel)
-            .RegisterMessageType<PumpParticleBurstPacket>()
-            .RegisterMessageType<PumpSfxPacket>()
-            .RegisterMessageType<ValveToggleEventPacket>()
-            .SetMessageHandler<PumpParticleBurstPacket>(msg => BlockEntityHandPump.PlayPumpParticleBurst(api, msg))
-            .SetMessageHandler<PumpSfxPacket>(msg => BlockEntityHandPump.OnClientPumpSfx(api, msg))
-            .SetMessageHandler<ValveToggleEventPacket>(pkt => ValveHandleRenderer.OnClientValveToggleEvent(api, pkt));
-        
-        _thirstHud = new HudElementThirstBar(_clientApi);
-        _clientApi.Gui.RegisterDialog(_thirstHud);
+        if (!ModConfig.Instance.Thirst.Enabled) return;
 
-        if (ModConfig.Instance.Thirst.Enabled)
+        _thirstHud = new HudElementThirstBar(api);
+        api.Gui.RegisterDialog(_thirstHud);
+
+        //TODO: there should be a better way to do this, no?
+        customHudListenerId = api.Event.RegisterGameTickListener(_ =>
         {
-            customHudListenerId = api.Event.RegisterGameTickListener(CheckAndInitializeCustomHud, 20);
-        }
+            var vanillaHudStatbar = api?.Gui?.OpenedGuis?.OfType<HudStatbar>().FirstOrDefault();
+
+            if (vanillaHudStatbar != null && vanillaHudStatbar.IsOpened())
+            {
+                nutritionDeficitHud = new HudElementNutritionDeficitBar(api);
+                api.Event.RegisterGameTickListener(nutritionDeficitHud.OnGameTick, 1000);
+                api.Gui.RegisterDialog(nutritionDeficitHud);
+
+                api.Event.UnregisterGameTickListener(customHudListenerId);
+            }
+        }, 20);
     }
 
-    public RainHarvesterManager GetRainHarvesterManager()
-    {
-        return rainHarvesterManager;
-    }
+    [AutoNetworkMessage(NetworkChannelID)] private void OnPumpParticleBurstPacketReceived(PumpParticleBurstPacket msg) => BlockEntityHandPump.PlayPumpParticleBurst((ICoreClientAPI)_api, msg);
+    [AutoNetworkMessage(NetworkChannelID)] private void OnPumpSfxPacketReceived(PumpSfxPacket msg) => BlockEntityHandPump.OnClientPumpSfx((ICoreClientAPI)_api, msg);
+    [AutoNetworkMessage(NetworkChannelID)] private void OnValveToggleEventPacketReceived(ValveToggleEventPacket msg) => ValveHandleRenderer.OnClientValveToggleEvent((ICoreClientAPI)_api, msg);
 
-    //TODO: there should be a better way to do this, no?
-    private void CheckAndInitializeCustomHud(float dt)
-    {
-        var vanillaHudStatbar = _clientApi?.Gui?.OpenedGuis?.OfType<HudStatbar>().FirstOrDefault();
-
-        if (vanillaHudStatbar != null && vanillaHudStatbar.IsOpened())
-        {
-            nutritionDeficitHud = new HudElementNutritionDeficitBar(_clientApi);
-            _clientApi.Event.RegisterGameTickListener(nutritionDeficitHud.OnGameTick, 1000);
-            _clientApi.Gui.RegisterDialog(nutritionDeficitHud);
-
-            _clientApi.Event.UnregisterGameTickListener(customHudListenerId);
-        }
-    }
+    [Obsolete("use the RainHarvesterManager property instead")]
+    public RainHarvesterManager GetRainHarvesterManager() => RainHarvesterManager;
 
     private static void EnsureRainHarvesterBehaviorPresent(Block block)
     {
@@ -213,7 +182,11 @@ public partial class HydrateOrDiedrateModSystem : ModSystem
     public override void Dispose()
     {
         _thirstHud?.Dispose();
+        _thirstHud = null;
+
         nutritionDeficitHud?.Dispose();
+        nutritionDeficitHud = null;
+        RainHarvesterManager = null;
 
         UnloadStatics();
         AutoDispose();
@@ -223,7 +196,6 @@ public partial class HydrateOrDiedrateModSystem : ModSystem
     private static void UnloadStatics()
     {
         _serverApi = null;
-        _clientApi = null;
         Wells.Aquifer.AquiferManager.Unload();
         CharacterExtraDialogsPatch.cachedElements = null;
     }

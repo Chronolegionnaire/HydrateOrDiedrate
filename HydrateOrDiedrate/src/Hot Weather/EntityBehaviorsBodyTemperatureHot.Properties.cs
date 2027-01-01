@@ -1,90 +1,79 @@
-﻿using HydrateOrDiedrate.XSkill;
-using Vintagestory.API.Common;
+﻿using System;
 using Vintagestory.API.Common.Entities;
-using Vintagestory.API.Datastructures;
 using Vintagestory.API.MathTools;
 
 namespace HydrateOrDiedrate.Hot_Weather;
 
 public partial class EntityBehaviorBodyTemperatureHot : EntityBehavior
 {
-    private ITreeAttribute TempTree => entity.WatchedAttributes.GetTreeAttribute(tempTreePath);
-    public const string tempTreePath = "bodyTemp";
-    
-    public bool HasWetnessCoolingBonus    { get; private set; }
-    public bool HasRoomCoolingBonus       { get; private set; }
-    public bool HasLowSunlightCoolingBonus{ get; private set; }
-    public bool HasShadeCoolingBonus      { get; private set; }
 
-    public float CoolingMultiplier { get; internal set; } = 1f;
+    [Obsolete("this makes use of stats now")]
+    public bool HasWetnessCoolingBonus => entity.Stats[HoDStats.Cooling].ValuesByKey.TryGetValue("wetness") is { Value: > 0 };
     
-    private void SyncCoolingToWatchedAttributes()
-    {
-        var root = entity.WatchedAttributes;
-        var hodCooling = root.GetTreeAttribute("hodCooling") as TreeAttribute;
-        if (hodCooling == null)
-        {
-            hodCooling = new TreeAttribute();
-            root["hodCooling"] = hodCooling;
-        }
-        hodCooling.SetFloat("gearCooling", GearCooling);
-        hodCooling.SetFloat("totalCooling", Cooling);
-        hodCooling.SetInt("wetBonus",      HasWetnessCoolingBonus     ? 1 : 0);
-        hodCooling.SetInt("roomBonus",     HasRoomCoolingBonus        ? 1 : 0);
-        hodCooling.SetInt("lowSunBonus",   HasLowSunlightCoolingBonus ? 1 : 0);
-        hodCooling.SetInt("shadeBonus",    HasShadeCoolingBonus       ? 1 : 0);
-        entity.WatchedAttributes.MarkPathDirty("hodCooling");
-    }
+    [Obsolete("this makes use of stats now")]
+    public bool HasRoomCoolingBonus => entity.Stats[HoDStats.Cooling].ValuesByKey.TryGetValue("room") is { Value: > 0 };
+    
+    [Obsolete("this makes use of stats now")]
+    public bool HasLowSunlightCoolingBonus => entity.Stats[HoDStats.Cooling].ValuesByKey.TryGetValue("lowSunlight") is { Value: > 0 };
 
+    [Obsolete("this makes use of stats now")]
+    public bool HasShadeCoolingBonus => entity.Stats[HoDStats.Cooling].ValuesByKey.TryGetValue("shade") is { Value: > 0 };
+
+    [Obsolete("this makes use of stats now")]
+    public float CoolingMultiplier => entity.Stats[HoDStats.CoolingEfficiency].GetBlended();
+
+    [Obsolete("this makes use of stats now")]
     public float GearCooling
     {
-        get => TempTree?.GetFloat("gearCooling") ?? 0f;
-        set
-        {
-            var tree = TempTree;
-            if (tree is null) return;
-
-            var safeValue = GameMath.Clamp(value.GuardFinite(), -100f, 100f);
-            if (safeValue == GearCooling) return;
-
-            tree.SetFloat("gearCooling", safeValue);
-            entity.WatchedAttributes.MarkPathDirty(tempTreePath);
-        }
+        get => entity.Stats[HoDStats.Cooling].ValuesByKey.TryGetValue("gear")?.Value ?? 0;
+        
+        [Obsolete("GearCooling now uses stats and is no longer settable directly")]
+        set { /*Obsolete*/ }
     }
+
     public float Cooling
     {
-        get => TempTree?.GetFloat("cooling") ?? 0f;
-        set
+        get
         {
-            var tree = TempTree;
-            if(tree is null) return;
+            var cooling = entity.Stats.GetBlended(HoDStats.Cooling);
+            var mult = entity.Stats.GetBlended(HoDStats.CoolingEfficiency);
 
-            var safeValue = GameMath.Clamp(value.GuardFinite(), -100f, 100f);
-            if(safeValue == Cooling) return;
+            if(cooling > 0)
+            {
+                cooling = cooling * mult;
+            }
+            else if(cooling < 0)
+            {
+                cooling /= mult;
+            }
 
-            tree.SetFloat("cooling", safeValue);
-            entity.WatchedAttributes.MarkPathDirty(tempTreePath);
+            return GameMath.Clamp(cooling, -100f, 100f).GuardFinite();
         }
+
+        [Obsolete("Cooling now uses stats and is no longer settable directly")]
+        set { /*Obsolete*/ }
     }
 
-    public void InitBodyHeatAttributes()
+        //TODO
+    private static float ApplyBidirectionalMultiplier(float value, float factor)
     {
-        MapLegacyData();
-
-        if(!XLibSkills.Enabled) RecalculateCoolingMultiplier();
+        if (factor <= 0f || Math.Abs(value) < float.Epsilon) return value;
+        if (value > 0f) return value * factor;
+        return value / factor;
     }
 
     private void MapLegacyData()
     {
         var attr = entity.WatchedAttributes;
-        attr.RemoveAttribute("currentCoolingHot");
-        attr.RemoveAttribute("adjustedCoolingHot");
+        attr.RemoveAttribute("hodCooling");
+        var bodyTempTree = attr.GetTreeAttribute("bodyTemp");
+        if(bodyTempTree is not null)
+        {
+            bodyTempTree.RemoveAttribute("cooling");
+            bodyTempTree.RemoveAttribute("gearCooling");
+        }
     }
 
-    public void RecalculateCoolingMultiplier()
-    {
-        var newCoolingModifier = 1f;
-        if(XLibSkills.Enabled) newCoolingModifier *= XLibSkills.GetEquatidianModifier(entity.Api, (entity as EntityPlayer)?.Player);
-        CoolingMultiplier = newCoolingModifier;
-    }
+    [Obsolete("This is now fetched when relevant, this method does nothing anymore")]
+    public void RecalculateCoolingMultiplier(){}
 }
